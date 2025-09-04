@@ -105,7 +105,7 @@ def run_transcription_pipeline(
     # --- Step C: Transcription (Whisper) ---
     print(f"\nStep 4: Transcribing audio with Whisper (model: {model_size})...")
     whisper_model = whisper.load_model(model_size)
-    whisper_result = whisper_model.transcribe(
+    whisper_result: dict = whisper_model.transcribe(
         wav_path, language=language, word_timestamps=True
     )
     print("✅ Transcription complete.")
@@ -158,23 +158,23 @@ def run_transcription_pipeline(
             
             # 將 'Unknown' 片段的說話者修改為與前一個片段相同
             initial_transcript[i]['speaker'] = initial_transcript[i-1]['speaker']
-
-    # 合併連續的、來自同一個說話者的片段
-    if initial_transcript:
-        # 將第一個片段先加入最終列表
-        final_transcript.append(initial_transcript[0])
+    final_transcript = initial_transcript
+    # # 合併連續的、來自同一個說話者的片段
+    # if initial_transcript:
+    #     # 將第一個片段先加入最終列表
+    #     final_transcript.append(initial_transcript[0])
         
-        # 從第二個片段開始遍歷
-        for i in range(1, len(initial_transcript)):
-            # 如果當前片段的說話者與最終列表中的最後一個片段相同
-            if initial_transcript[i]['speaker'] == final_transcript[-1]['speaker']:
-                # 合併文字
-                final_transcript[-1]['text'] += initial_transcript[i]['text']
-                # 更新結束時間
-                final_transcript[-1]['end'] = initial_transcript[i]['end']
-            else:
-                # 如果說話者不同，則直接將新片段加入列表
-                final_transcript.append(initial_transcript[i])
+    #     # 從第二個片段開始遍歷
+    #     for i in range(1, len(initial_transcript)):
+    #         # 如果當前片段的說話者與最終列表中的最後一個片段相同
+    #         if initial_transcript[i]['speaker'] == final_transcript[-1]['speaker']:
+    #             # 合併文字
+    #             final_transcript[-1]['text'] += initial_transcript[i]['text']
+    #             # 更新結束時間
+    #             final_transcript[-1]['end'] = initial_transcript[i]['end']
+    #         else:
+    #             # 如果說話者不同，則直接將新片段加入列表
+    #             final_transcript.append(initial_transcript[i])
 
     print("✅ Cleanup complete.")
 
