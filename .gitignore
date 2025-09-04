@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+
+# Environment variables
+.env
+*.wav
+*.txt
+*.mp4
+*.mkv
+*.mp3
+*.m4a
+*.m4b
+*.m4p
+*.m4v
+*.m4b

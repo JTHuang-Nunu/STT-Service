@@ -1,0 +1,18 @@
+[project]
+name = "stt-service"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "ffmpeg-python>=0.2.0",
+    "openai-whisper>=20250625",
+    "pyannote-audio>=3.3.2",
+    "python-dotenv>=1.1.1",
+]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+torch = "2.8.0+cu128"
+torchvision = "0.23.0+cu128"
+torchaudio = "2.8.0+cu128"
