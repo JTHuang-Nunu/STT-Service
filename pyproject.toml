@@ -9,6 +9,7 @@ dependencies = [
     "openai-whisper>=20250625",
     "pyannote-audio>=3.3.2",
     "python-dotenv>=1.1.1",
+    "tqdm>=4.67.1",
 ]
 
 [tool.poetry.dependencies]

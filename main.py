@@ -10,6 +10,7 @@ import whisper
 from pyannote.audio import Pipeline
 from pyannote.audio.pipelines.utils.hook import ProgressHook
 from dotenv import load_dotenv
+from tqdm import tqdm
 
 load_dotenv()
 
@@ -21,6 +22,15 @@ def format_time(seconds: float) -> str:
     hours, minutes = divmod(minutes, 60)
     milliseconds = int(td.microseconds / 1000)
     return f"{hours:02}:{minutes:02}:{seconds:02}.{milliseconds:03}"
+
+# Added: media duration helper
+def get_media_duration_seconds(path: str) -> float:
+    """Return media duration in seconds using ffmpeg.probe."""
+    try:
+        probe_info = ffmpeg.probe(path)
+        return float(probe_info.get('format', {}).get('duration', 0.0))
+    except Exception:
+        return 0.0
 
 # --- 2. Core Logic ---
 def run_transcription_pipeline(
@@ -104,10 +114,60 @@ def run_transcription_pipeline(
 
     # --- Step C: Transcription (Whisper) ---
     print(f"\nStep 4: Transcribing audio with Whisper (model: {model_size})...")
-    whisper_model = whisper.load_model(model_size)
-    whisper_result: dict = whisper_model.transcribe(
-        wav_path, language=language, word_timestamps=True
-    )
+    whisper_model = whisper.load_model(model_size, device=device)
+
+    total_duration = get_media_duration_seconds(wav_path)
+    if total_duration <= 0:
+        print("❌ Could not determine audio duration for progress display.")
+        total_duration = 0
+
+    chunk_seconds = 60.0
+    combined_segments: list[dict] = []
+
+    current_start = 0.0
+    with tqdm(total=total_duration or None, unit="s", desc="Whisper transcription") as pbar:
+        while total_duration == 0 or current_start < total_duration:
+            this_chunk = chunk_seconds if total_duration == 0 else min(chunk_seconds, max(0.0, total_duration - current_start))
+            if total_duration != 0 and this_chunk <= 0:
+                break
+
+            tmp_chunk_path = os.path.join(outputs_dir, f"chunk_{int(current_start)}.wav")
+            (
+                ffmpeg
+                .input(wav_path, ss=current_start, t=this_chunk if total_duration != 0 else None)
+                .output(tmp_chunk_path, acodec='pcm_s16le', ac=1, ar=16000)
+                .overwrite_output()
+                .run(quiet=True)
+            )
+
+            part_result: dict = whisper_model.transcribe(
+                tmp_chunk_path,
+                language=language,
+                word_timestamps=True,
+                verbose=False,
+                fp16=torch.cuda.is_available()
+            )
+
+            try:
+                os.remove(tmp_chunk_path)
+            except Exception:
+                pass
+
+            for segment in part_result.get('segments', []) or []:
+                for word in segment.get('words', []) or []:
+                    word['start'] = (word.get('start') or 0.0) + current_start
+                    word['end'] = (word.get('end') or 0.0) + current_start
+            combined_segments.extend(part_result.get('segments', []) or [])
+
+            if total_duration != 0:
+                pbar.update(this_chunk)
+                current_start += this_chunk
+            else:
+                # Unknown duration: mark a tick and stop after first chunk
+                pbar.update(0)
+                break
+
+    whisper_result: dict = { 'segments': combined_segments }
     print("✅ Transcription complete.")
 
     # --- Step D: Aligning and Formatting ---
@@ -144,7 +204,7 @@ def run_transcription_pipeline(
             'end': all_words[-1]['end']
         })
 
-    print("\nCleaning up 'Unknown' speakers and merging segments...")
+    print("\nStep 6: Cleaning up 'Unknown' speakers and merging segments...")
 
     final_transcript = []
     # 遍歷所有片段，如果一個片段是'Unknown'且前後是同一個說話者，就將其歸屬給該說話者
@@ -159,26 +219,26 @@ def run_transcription_pipeline(
             # 將 'Unknown' 片段的說話者修改為與前一個片段相同
             initial_transcript[i]['speaker'] = initial_transcript[i-1]['speaker']
     final_transcript = initial_transcript
-    # # 合併連續的、來自同一個說話者的片段
-    # if initial_transcript:
-    #     # 將第一個片段先加入最終列表
-    #     final_transcript.append(initial_transcript[0])
+    # 合併連續的、來自同一個說話者的片段
+    if initial_transcript:
+        # 將第一個片段先加入最終列表
+        final_transcript.append(initial_transcript[0])
         
-    #     # 從第二個片段開始遍歷
-    #     for i in range(1, len(initial_transcript)):
-    #         # 如果當前片段的說話者與最終列表中的最後一個片段相同
-    #         if initial_transcript[i]['speaker'] == final_transcript[-1]['speaker']:
-    #             # 合併文字
-    #             final_transcript[-1]['text'] += initial_transcript[i]['text']
-    #             # 更新結束時間
-    #             final_transcript[-1]['end'] = initial_transcript[i]['end']
-    #         else:
-    #             # 如果說話者不同，則直接將新片段加入列表
-    #             final_transcript.append(initial_transcript[i])
+        # 從第二個片段開始遍歷
+        for i in range(1, len(initial_transcript)):
+            # 如果當前片段的說話者與最終列表中的最後一個片段相同
+            if initial_transcript[i]['speaker'] == final_transcript[-1]['speaker']:
+                # 合併文字
+                final_transcript[-1]['text'] += initial_transcript[i]['text']
+                # 更新結束時間
+                final_transcript[-1]['end'] = initial_transcript[i]['end']
+            else:
+                # 如果說話者不同，則直接將新片段加入列表
+                final_transcript.append(initial_transcript[i])
 
-    print("✅ Cleanup complete.")
+    print("✅ Step 6 complete.")
 
-    # --- (Output generation logic remains the same, but uses 'final_transcript') ---
+    # --- Step 7: Output generation ---
     print("\n" + "="*50)
     print("\n--- FINAL TRANSCRIPT ---")
     print("="*50)

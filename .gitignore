@@ -22,3 +22,5 @@ wheels/
 *.m4p
 *.m4v
 *.m4b
+**/inputs/
+**/outputs/
